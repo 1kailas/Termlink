@@ -1,0 +1,601 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Web Terminal</title>
+    <meta name="description" content="Secure web-based terminal with full PTY support" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap"
+        rel="stylesheet" />
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/css/xterm.min.css" />
+    <script src="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/lib/xterm.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.10.0/lib/addon-fit.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@xterm/addon-web-links@0.11.0/lib/addon-web-links.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@xterm/addon-unicode11@0.8.0/lib/addon-unicode11.min.js"></script>
+    <style>
+        :root {
+            --bg-primary: #1a1b26;
+            --bg-secondary: #16161e;
+            --bg-elevated: #1e1f2e;
+            --border: #292e42;
+            --border-focus: #7aa2f7;
+            --text-primary: #c0caf5;
+            --text-secondary: #a9b1d6;
+            --text-muted: #565f89;
+            --accent: #7aa2f7;
+            --accent-hover: #89b4fa;
+            --success: #9ece6a;
+            --warning: #e0af68;
+            --error: #f7768e;
+            --cyan: #7dcfff;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        html,
+        body {
+            height: 100%;
+            background: var(--bg-primary);
+            font-family: 'Inter', 'Segoe UI', system-ui, sans-serif;
+            overflow: hidden;
+            color: var(--text-primary);
+        }
+
+        /* ── Top Bar ───────────────────────────── */
+        #top-bar {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 8px 16px;
+            background: var(--bg-secondary);
+            border-bottom: 1px solid var(--border);
+            min-height: 48px;
+            user-select: none;
+        }
+
+        .logo {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-weight: 700;
+            font-size: 14px;
+            color: var(--accent);
+            letter-spacing: 0.5px;
+            white-space: nowrap;
+        }
+
+        .logo svg {
+            width: 18px;
+            height: 18px;
+            flex-shrink: 0;
+        }
+
+        .url-group {
+            flex: 1;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            min-width: 0;
+        }
+
+        #server-url {
+            flex: 1;
+            padding: 6px 12px;
+            background: var(--bg-primary);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            color: var(--text-primary);
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 12px;
+            outline: none;
+            transition: border-color 0.2s, box-shadow 0.2s;
+            min-width: 0;
+        }
+
+        #server-url:focus {
+            border-color: var(--border-focus);
+            box-shadow: 0 0 0 2px rgba(122, 162, 247, 0.15);
+        }
+
+        #connect-btn {
+            padding: 6px 20px;
+            background: var(--accent);
+            color: var(--bg-primary);
+            border: none;
+            border-radius: 8px;
+            font-family: 'Inter', sans-serif;
+            font-size: 12px;
+            font-weight: 700;
+            cursor: pointer;
+            transition: all 0.2s;
+            white-space: nowrap;
+            letter-spacing: 0.3px;
+        }
+
+        #connect-btn:hover {
+            background: var(--accent-hover);
+            transform: translateY(-1px);
+            box-shadow: 0 4px 12px rgba(122, 162, 247, 0.25);
+        }
+
+        #connect-btn:active {
+            transform: translateY(0);
+        }
+
+        #connect-btn:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+            transform: none;
+        }
+
+        /* ── Status Indicator ──────────────────── */
+        #status-container {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            white-space: nowrap;
+        }
+
+        #status-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: var(--error);
+            transition: background 0.3s;
+            flex-shrink: 0;
+        }
+
+        #status-dot.connected {
+            background: var(--success);
+            box-shadow: 0 0 8px rgba(158, 206, 106, 0.4);
+            animation: pulse-green 2s infinite;
+        }
+
+        #status-dot.connecting {
+            background: var(--warning);
+            animation: pulse-yellow 1s infinite;
+        }
+
+        #status-dot.disconnected {
+            background: var(--error);
+        }
+
+        @keyframes pulse-green {
+
+            0%,
+            100% {
+                box-shadow: 0 0 4px rgba(158, 206, 106, 0.3);
+            }
+
+            50% {
+                box-shadow: 0 0 12px rgba(158, 206, 106, 0.6);
+            }
+        }
+
+        @keyframes pulse-yellow {
+
+            0%,
+            100% {
+                opacity: 1;
+            }
+
+            50% {
+                opacity: 0.4;
+            }
+        }
+
+        #status-text {
+            font-size: 11px;
+            font-weight: 500;
+            color: var(--text-muted);
+            transition: color 0.3s;
+        }
+
+        #status-text.connected {
+            color: var(--success);
+        }
+
+        #status-text.connecting {
+            color: var(--warning);
+        }
+
+        #status-text.disconnected {
+            color: var(--error);
+        }
+
+        /* ── Terminal ──────────────────────────── */
+        #terminal-container {
+            width: 100%;
+            height: calc(100% - 48px);
+            padding: 2px;
+            background: var(--bg-primary);
+        }
+
+        #terminal-container .xterm {
+            padding: 8px;
+        }
+
+        /* Scrollbar styling */
+        .xterm-viewport::-webkit-scrollbar {
+            width: 8px;
+        }
+
+        .xterm-viewport::-webkit-scrollbar-track {
+            background: transparent;
+        }
+
+        .xterm-viewport::-webkit-scrollbar-thumb {
+            background: var(--border);
+            border-radius: 4px;
+        }
+
+        .xterm-viewport::-webkit-scrollbar-thumb:hover {
+            background: var(--text-muted);
+        }
+
+        /* ── Overlay Messages ──────────────────── */
+        #overlay {
+            display: none;
+            position: fixed;
+            top: 56px;
+            left: 50%;
+            transform: translateX(-50%);
+            padding: 8px 20px;
+            border-radius: 8px;
+            font-size: 12px;
+            font-weight: 600;
+            z-index: 100;
+            pointer-events: none;
+            animation: overlay-in 0.3s ease-out;
+            backdrop-filter: blur(8px);
+        }
+
+        #overlay.info {
+            background: rgba(122, 162, 247, 0.15);
+            border: 1px solid rgba(122, 162, 247, 0.3);
+            color: var(--accent);
+        }
+
+        #overlay.error {
+            background: rgba(247, 118, 142, 0.15);
+            border: 1px solid rgba(247, 118, 142, 0.3);
+            color: var(--error);
+        }
+
+        #overlay.success {
+            background: rgba(158, 206, 106, 0.15);
+            border: 1px solid rgba(158, 206, 106, 0.3);
+            color: var(--success);
+        }
+
+        @keyframes overlay-in {
+            from {
+                opacity: 0;
+                transform: translateX(-50%) translateY(-8px);
+            }
+
+            to {
+                opacity: 1;
+                transform: translateX(-50%) translateY(0);
+            }
+        }
+
+        /* ── Responsive ────────────────────────── */
+        @media (max-width: 640px) {
+            #top-bar {
+                flex-wrap: wrap;
+                gap: 8px;
+                padding: 8px 12px;
+            }
+
+            .logo {
+                font-size: 12px;
+            }
+
+            .url-group {
+                order: 3;
+                width: 100%;
+            }
+
+            #terminal-container {
+                height: calc(100% - 88px);
+            }
+        }
+    </style>
+</head>
+
+<body>
+    <div id="top-bar">
+        <div class="logo">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"
+                stroke-linejoin="round">
+                <polyline points="4 17 10 11 4 5"></polyline>
+                <line x1="12" y1="19" x2="20" y2="19"></line>
+            </svg>
+            WebTerm
+        </div>
+
+        <div class="url-group">
+            <input type="text" id="server-url" placeholder="wss://your-server.example.com" spellcheck="false"
+                autocomplete="off" />
+            <button id="connect-btn">Connect</button>
+        </div>
+
+        <div id="status-container">
+            <div id="status-dot" class="disconnected"></div>
+            <span id="status-text" class="disconnected">Disconnected</span>
+        </div>
+    </div>
+
+    <div id="terminal-container"></div>
+    <div id="overlay"></div>
+
+    <script>
+        // ── Elements ─────────────────────────────
+        const urlInput = document.getElementById('server-url');
+        const connectBtn = document.getElementById('connect-btn');
+        const statusDot = document.getElementById('status-dot');
+        const statusText = document.getElementById('status-text');
+        const overlayEl = document.getElementById('overlay');
+
+        // ── Terminal Setup ───────────────────────
+        const term = new Terminal({
+            cursorBlink: true,
+            cursorStyle: 'bar',
+            fontSize: 15,
+            fontFamily: "'JetBrains Mono', 'Fira Code', 'Cascadia Code', Menlo, monospace",
+            fontWeight: '400',
+            lineHeight: 1.2,
+            scrollback: 10000,
+            allowProposedApi: true,
+            theme: {
+                background: '#1a1b26',
+                foreground: '#a9b1d6',
+                cursor: '#c0caf5',
+                cursorAccent: '#1a1b26',
+                selectionBackground: '#33467c',
+                selectionForeground: '#c0caf5',
+                black: '#15161e',
+                red: '#f7768e',
+                green: '#9ece6a',
+                yellow: '#e0af68',
+                blue: '#7aa2f7',
+                magenta: '#bb9af7',
+                cyan: '#7dcfff',
+                white: '#a9b1d6',
+                brightBlack: '#414868',
+                brightRed: '#f7768e',
+                brightGreen: '#9ece6a',
+                brightYellow: '#e0af68',
+                brightBlue: '#7aa2f7',
+                brightMagenta: '#bb9af7',
+                brightCyan: '#7dcfff',
+                brightWhite: '#c0caf5',
+            },
+        });
+
+        const fitAddon = new FitAddon.FitAddon();
+        const webLinksAddon = new WebLinksAddon.WebLinksAddon();
+        const unicode11Addon = new Unicode11Addon.Unicode11Addon();
+
+        term.loadAddon(fitAddon);
+        term.loadAddon(webLinksAddon);
+        term.loadAddon(unicode11Addon);
+        term.unicode.activeVersion = '11';
+
+        const container = document.getElementById('terminal-container');
+        term.open(container);
+        fitAddon.fit();
+
+        // ── State ────────────────────────────────
+        let ws = null;
+        let reconnectAttempts = 0;
+        let reconnectTimer = null;
+        const MAX_RECONNECT_ATTEMPTS = 5;
+        const RECONNECT_BASE_DELAY = 1000;
+
+        // ── Auto-detect server URL ───────────────
+        const currentProto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+        if (location.hostname && location.hostname !== 'localhost' && !location.href.startsWith('file:')) {
+            urlInput.value = `${currentProto}//${location.host}`;
+        }
+
+        // URL params: ?server=wss://your-app.onrender.com
+        const params = new URLSearchParams(location.search);
+        if (params.get('server')) {
+            urlInput.value = params.get('server');
+            setTimeout(() => connectToServer(), 300);
+        }
+
+        // ── Overlay Notifications ────────────────
+        let overlayTimeout = null;
+        function showOverlay(msg, type = 'info', duration = 3000) {
+            overlayEl.textContent = msg;
+            overlayEl.className = type;
+            overlayEl.style.display = 'block';
+            clearTimeout(overlayTimeout);
+            overlayTimeout = setTimeout(() => {
+                overlayEl.style.display = 'none';
+            }, duration);
+        }
+
+        // ── Status Updates ───────────────────────
+        function setStatus(state, text) {
+            statusDot.className = state;
+            statusText.className = state;
+            statusText.textContent = text || state.charAt(0).toUpperCase() + state.slice(1);
+        }
+
+        // ── Connection Logic ─────────────────────
+        function connectToServer(isReconnect = false) {
+            let url = urlInput.value.trim();
+            if (!url) {
+                showOverlay('Please enter a server URL', 'error');
+                return;
+            }
+
+            // Auto-fix protocol
+            url = url.replace(/^https:\/\//, 'wss://').replace(/^http:\/\//, 'ws://');
+            if (!url.startsWith('ws://') && !url.startsWith('wss://')) {
+                url = 'ws://' + url;
+            }
+            urlInput.value = url;
+
+            // Close existing
+            if (ws) {
+                ws.close();
+                ws = null;
+            }
+
+            setStatus('connecting', isReconnect ? `Reconnecting (${reconnectAttempts})...` : 'Connecting...');
+            connectBtn.disabled = true;
+
+            if (!isReconnect) {
+                term.clear();
+            }
+
+            ws = new WebSocket(url);
+
+            // Connection timeout
+            const connectTimeout = setTimeout(() => {
+                if (ws && ws.readyState !== WebSocket.OPEN) {
+                    ws.close();
+                    showOverlay('Connection timed out', 'error');
+                }
+            }, 10000);
+
+            ws.onopen = () => {
+                clearTimeout(connectTimeout);
+                clearTimeout(reconnectTimer);
+                reconnectAttempts = 0;
+                setStatus('connected', 'Connected');
+                connectBtn.textContent = 'Reconnect';
+                connectBtn.disabled = false;
+                showOverlay('Connected to server', 'success', 2000);
+
+                // Send initial terminal size
+                ws.send(JSON.stringify({
+                    type: 'resize',
+                    cols: term.cols,
+                    rows: term.rows
+                }));
+
+                // Focus the terminal
+                term.focus();
+            };
+
+            ws.onmessage = (event) => {
+                term.write(event.data);
+            };
+
+            ws.onclose = (event) => {
+                clearTimeout(connectTimeout);
+                setStatus('disconnected', 'Disconnected');
+                connectBtn.disabled = false;
+
+                if (!event.wasClean && reconnectAttempts < MAX_RECONNECT_ATTEMPTS) {
+                    const delay = RECONNECT_BASE_DELAY * Math.pow(2, reconnectAttempts);
+                    reconnectAttempts++;
+                    setStatus('connecting', `Reconnecting in ${Math.round(delay / 1000)}s...`);
+                    showOverlay(`Connection lost. Retrying in ${Math.round(delay / 1000)}s...`, 'error');
+                    reconnectTimer = setTimeout(() => connectToServer(true), delay);
+                } else if (reconnectAttempts >= MAX_RECONNECT_ATTEMPTS) {
+                    showOverlay('Connection failed. Click Reconnect to try again.', 'error', 5000);
+                    reconnectAttempts = 0;
+                }
+            };
+
+            ws.onerror = () => {
+                clearTimeout(connectTimeout);
+                setStatus('disconnected', 'Error');
+                connectBtn.disabled = false;
+            };
+        }
+
+        // ── Terminal Input → WebSocket ───────────
+        // Forward ALL keystrokes to the server. The server intercepts
+        // control characters (Ctrl+C, Ctrl+D, Ctrl+Z, etc.) and sends
+        // the appropriate OS signals since there is no real PTY.
+        term.onData((data) => {
+            if (ws && ws.readyState === WebSocket.OPEN) {
+                ws.send(data);
+            }
+        });
+
+        // Forward binary data (for things like bracketed paste)
+        term.onBinary((data) => {
+            if (ws && ws.readyState === WebSocket.OPEN) {
+                const buffer = new Uint8Array(data.length);
+                for (let i = 0; i < data.length; i++) {
+                    buffer[i] = data.charCodeAt(i) & 0xFF;
+                }
+                ws.send(buffer);
+            }
+        });
+
+        // ── Resize Handling ──────────────────────
+        function sendResize() {
+            fitAddon.fit();
+            if (ws && ws.readyState === WebSocket.OPEN) {
+                ws.send(JSON.stringify({
+                    type: 'resize',
+                    cols: term.cols,
+                    rows: term.rows
+                }));
+            }
+        }
+
+        // Debounced resize
+        let resizeTimer = null;
+        window.addEventListener('resize', () => {
+            clearTimeout(resizeTimer);
+            resizeTimer = setTimeout(sendResize, 100);
+        });
+
+        // Also observe the terminal container for size changes
+        if (typeof ResizeObserver !== 'undefined') {
+            const ro = new ResizeObserver(() => {
+                clearTimeout(resizeTimer);
+                resizeTimer = setTimeout(sendResize, 100);
+            });
+            ro.observe(container);
+        }
+
+        // ── UI Event Listeners ───────────────────
+        connectBtn.addEventListener('click', () => {
+            clearTimeout(reconnectTimer);
+            reconnectAttempts = 0;
+            connectToServer();
+        });
+
+        urlInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                clearTimeout(reconnectTimer);
+                reconnectAttempts = 0;
+                connectToServer();
+            }
+        });
+
+        // Focus terminal when clicking the container
+        container.addEventListener('click', () => term.focus());
+
+        // Welcome message
+        term.writeln('\x1b[1;36m  ╔══════════════════════════════════╗\x1b[0m');
+        term.writeln('\x1b[1;36m  ║\x1b[0m   \x1b[1;37mWebTerm\x1b[0m — Web Terminal        \x1b[1;36m║\x1b[0m');
+        term.writeln('\x1b[1;36m  ╚══════════════════════════════════╝\x1b[0m');
+        term.writeln('');
+        term.writeln('  \x1b[90mEnter a server URL above and click Connect.\x1b[0m');
+        term.writeln('  \x1b[90mSupports: Ctrl+C, shell commands, scripts, etc.\x1b[0m');
+        term.writeln('');
+    </script>
+</body>
+
+</html>
